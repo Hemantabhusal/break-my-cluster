@@ -1,0 +1,30 @@
+# Local agent files
+CLAUDE.md
+.claude/
+.agent-runtime/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+
+# OpenTofu / Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars
+
+# Go
+/bin/
+/dist/
+*.test
+*.out
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
