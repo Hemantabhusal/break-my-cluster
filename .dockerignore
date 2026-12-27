@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+.agent-runtime
+CLAUDE.md
+docs
+infra
+*.md
+.env*
+*.pem
+*.key
