@@ -6,7 +6,7 @@ Players join from their phones and attack a website running in a Kubernetes clus
 
 The same application is deployed twice: once with no protection, and once with autoscaling, health probes and canary releases. Playing against both shows what those practices really change.
 
-> **Status:** early development. The design is ready and the code is being written, so there is nothing to run yet.
+> **Status:** in active development. Milestone 1 (result portal, CI pipeline, k3d/OpenTofu setup and GitOps delivery) is working; monitoring and the game server are next.
 
 ## How it works
 
