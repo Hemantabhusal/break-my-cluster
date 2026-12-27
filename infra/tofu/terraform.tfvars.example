@@ -1,0 +1,5 @@
+kubeconfig_path      = "~/.kube/config"
+kube_context         = "k3d-break-my-cluster"
+config_repo_url      = "https://github.com/Hemantabhusal/break-my-cluster-deploy.git"
+config_repo_revision = "main"
+install_root_app     = true

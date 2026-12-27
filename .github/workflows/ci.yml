@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      faulty_release:
+        description: Build and publish a faulty portal image (50% /result errors)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    name: Lint, test and secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit tests with race detector
+        run: go test -race -v ./...
+
+      - name: Run Gitleaks secret scan
+        run: |
+          GITLEAKS_VER=$(curl -fsSL https://api.github.com/repos/gitleaks/gitleaks/releases/latest | jq -r .tag_name)
+          GITLEAKS_NUM="${GITLEAKS_VER#v}"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VER}/gitleaks_${GITLEAKS_NUM}_linux_x64.tar.gz" | tar -xz -C /usr/local/bin gitleaks
+          gitleaks git --verbose --redact .
+
+  build-and-deliver:
+    name: Build, scan and publish portal image
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute image metadata
+        id: meta
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          IS_FAULTY="${{ inputs.faulty_release == true }}"
+          if [ "$IS_FAULTY" = "true" ]; then
+            TAG="${SHORT_SHA}-faulty"
+            ERROR_RATE="0.5"
+          else
+            TAG="${SHORT_SHA}"
+            ERROR_RATE="0"
+          fi
+          echo "image=ghcr.io/${OWNER_LOWER}/break-my-cluster/portal" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "error_rate=${ERROR_RATE}" >> "$GITHUB_OUTPUT"
+          echo "is_faulty=${IS_FAULTY}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build portal image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: portal/Dockerfile
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.tag }}
+            FAULTY_ERROR_RATE=${{ steps.meta.outputs.error_rate }}
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push portal image
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+
+      - name: Update config repository tag
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.meta.outputs.is_faulty == 'false'
+        env:
+          CONFIG_REPO_TOKEN: ${{ secrets.CONFIG_REPO_TOKEN }}
+          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
+          CONFIG_REPO: ${{ github.repository_owner }}/break-my-cluster-deploy
+        run: |
+          if [ -z "$CONFIG_REPO_TOKEN" ]; then
+            echo "::warning::CONFIG_REPO_TOKEN secret is not set; skipping config repo update."
+            exit 0
+          fi
+          git clone "https://x-access-token:${CONFIG_REPO_TOKEN}@github.com/${CONFIG_REPO}.git" deploy-repo
+          cd deploy-repo
+          sed -i "s|newTag: .*|newTag: \"${IMAGE_TAG}\"|" portal/base/kustomization.yaml
+          if git diff --quiet; then
+            echo "Image tag already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add portal/base/kustomization.yaml
+          git commit -m "Update portal image tag to ${IMAGE_TAG}"
+          git push origin main
