@@ -10,6 +10,7 @@ const vus = Number(__ENV.VUS || 2);
 export const options = {
   vus,
   duration,
+  noConnectionReuse: true,
   thresholds: {
     http_req_failed: ["rate<0.05"],
     http_req_duration: ["p(95)<1000"],

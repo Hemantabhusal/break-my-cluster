@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -29,6 +30,7 @@ type KubeConfig struct {
 	SlowPodDuration     time.Duration
 	FaultHTTPClient     *http.Client
 	FaultURLForPod      func(pod *corev1.Pod) string
+	GitDeployer         *GitHubDeployer
 }
 
 // KubeExecutor runs real cluster attacks scoped strictly to portal-fragile, portal-resilient and loadgen.
@@ -89,7 +91,7 @@ func (k *KubeExecutor) Execute(ctx context.Context, target Target, kind Kind) (R
 	case KindSlowPod:
 		return k.slowPod(ctx, ns)
 	case KindBadRelease:
-		return Result{}, ErrNotImplemented
+		return k.badRelease(ctx, target)
 	default:
 		return Result{}, fmt.Errorf("unknown attack %q", kind)
 	}
@@ -200,6 +202,53 @@ func (k *KubeExecutor) slowPod(ctx context.Context, namespace string) (Result, e
 	return Result{
 		Summary: fmt.Sprintf("Delayed pod %s by %dms for %ds", victim.Name, k.cfg.SlowPodDelay.Milliseconds(), int(k.cfg.SlowPodDuration.Seconds())),
 	}, nil
+}
+
+func (k *KubeExecutor) badRelease(ctx context.Context, target Target) (Result, error) {
+	if k.cfg.GitDeployer == nil || !k.cfg.GitDeployer.Enabled() {
+		return Result{}, fmt.Errorf("bad release not configured (missing GAME_GIT_TOKEN or GAME_FAULTY_IMAGE_TAG)")
+	}
+	commitSHA, err := k.cfg.GitDeployer.DeployBadRelease(ctx, target)
+	if err != nil {
+		return Result{}, err
+	}
+	k.triggerArgoRefresh(ctx, target)
+	return Result{
+		Summary: fmt.Sprintf("Committed faulty tag %s to %s overlay (%s)", k.cfg.GitDeployer.cfg.FaultyImageTag, target, commitSHA),
+	}, nil
+}
+
+// RevertBadRelease clears the faulty image override in the config repo and refreshes Argo CD.
+func (k *KubeExecutor) RevertBadRelease(ctx context.Context, target Target) (Result, error) {
+	if k.cfg.GitDeployer == nil {
+		return Result{}, fmt.Errorf("git revert not configured")
+	}
+	commitSHA, err := k.cfg.GitDeployer.RevertBadRelease(ctx, target)
+	if err != nil {
+		return Result{}, err
+	}
+	k.triggerArgoRefresh(ctx, target)
+	return Result{
+		Summary: fmt.Sprintf("Reverted %s overlay in config repo (%s)", target, commitSHA),
+	}, nil
+}
+
+// triggerArgoRefresh annotates the fixed Argo CD Application to sync immediately instead of waiting for polling.
+func (k *KubeExecutor) triggerArgoRefresh(ctx context.Context, target Target) {
+	appName, err := NamespaceFor(target)
+	if err != nil {
+		return
+	}
+	restClient := k.client.Discovery().RESTClient()
+	if restClient == nil {
+		return
+	}
+	patch := []byte(`{"metadata":{"annotations":{"argocd.argoproj.io/refresh":"hard"}}}`)
+	_ = restClient.Patch(types.MergePatchType).
+		AbsPath("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications", appName).
+		Body(patch).
+		Do(ctx).
+		Error()
 }
 
 // StopAll cancels active rush timers, returns both load generators to 0 replicas, and clears delays on all portal pods.

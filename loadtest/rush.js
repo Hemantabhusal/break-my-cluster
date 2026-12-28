@@ -10,7 +10,7 @@ const duration = __ENV.DURATION || "60s";
 export const options = {
   vus,
   duration,
-  noConnectionReuse: false,
+  noConnectionReuse: true,
 };
 
 export default function () {

@@ -18,6 +18,11 @@ type Config struct {
 	FragilePortalURL      string
 	ResilientPortalURL    string
 	PublicJoinURL         string
+	ConfigRepoOwner       string
+	ConfigRepoName        string
+	ConfigRepoBranch      string
+	GitToken              string
+	FaultyImageTag        string
 	RoundDuration         time.Duration
 	PlayerCooldown        time.Duration
 	KillPodGlobalCooldown time.Duration
@@ -47,6 +52,11 @@ func DefaultConfig(buildVersion string) Config {
 		FragilePortalURL:      envString("FRAGILE_PORTAL_URL", "http://portal.portal-fragile.svc.cluster.local"),
 		ResilientPortalURL:    envString("RESILIENT_PORTAL_URL", "http://portal.portal-resilient.svc.cluster.local"),
 		PublicJoinURL:         envString("GAME_PUBLIC_URL", ""),
+		ConfigRepoOwner:       envString("GAME_CONFIG_REPO_OWNER", "Hemantabhusal"),
+		ConfigRepoName:        envString("GAME_CONFIG_REPO_NAME", "break-my-cluster-deploy"),
+		ConfigRepoBranch:      envString("GAME_CONFIG_REPO_BRANCH", "main"),
+		GitToken:              os.Getenv("GAME_GIT_TOKEN"),
+		FaultyImageTag:        os.Getenv("GAME_FAULTY_IMAGE_TAG"),
 		RoundDuration:         envDuration("GAME_ROUND_DURATION", 5*time.Minute),
 		PlayerCooldown:        envDuration("GAME_PLAYER_COOLDOWN", 5*time.Second),
 		KillPodGlobalCooldown: envDuration("GAME_KILL_GLOBAL_COOLDOWN", 3*time.Second),

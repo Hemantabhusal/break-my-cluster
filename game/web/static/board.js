@@ -28,6 +28,7 @@
   const toggleHostBtn = document.getElementById("toggle-host");
   const hostPanel = document.getElementById("host-panel");
   const hostTokenInput = document.getElementById("host-token-input");
+  const hostRevertBtn = document.getElementById("host-revert");
   const hostStopBtn = document.getElementById("host-stop-all");
   const hostMsg = document.getElementById("host-msg");
 
@@ -80,6 +81,24 @@
     btn.addEventListener("click", () => {
       sendHostRound(btn.dataset.action, btn.dataset.target);
     });
+  });
+
+  hostRevertBtn.addEventListener("click", async () => {
+    hostMsg.textContent = "";
+    try {
+      const res = await fetch("/api/host/revert", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Host-Token": hostToken(),
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      hostMsg.textContent = res.ok ? (data.summary || "Reverted") : (data.error || "Revert failed");
+    } catch {
+      hostMsg.textContent = "Network error";
+    }
   });
 
   hostStopBtn.addEventListener("click", async () => {

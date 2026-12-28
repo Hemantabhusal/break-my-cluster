@@ -188,8 +188,14 @@ func NewHTTPProber(timeout time.Duration, now func() time.Time) *HTTPProber {
 		now = time.Now
 	}
 	return &HTTPProber{
-		client: &http.Client{Timeout: timeout},
-		now:    now,
+		client: &http.Client{
+			Timeout: timeout,
+			// Disable keep-alives so kube-proxy balances synthetic probes across all pods and canaries.
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+			},
+		},
+		now: now,
 	}
 }
 

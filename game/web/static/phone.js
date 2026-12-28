@@ -20,6 +20,8 @@
     { kind: "traffic_rush", btn: document.getElementById("btn-traffic-rush"), tag: document.getElementById("tag-traffic-rush") },
     { kind: "slow_pod", btn: document.getElementById("btn-slow-pod"), tag: document.getElementById("tag-slow-pod") },
   ];
+  const btnBadRelease = document.getElementById("btn-bad-release");
+  const tagBadRelease = document.getElementById("tag-bad-release");
 
   let session = loadSession();
   let lastSnap = null;
@@ -91,6 +93,18 @@
         item.btn.disabled = false;
         item.tag.textContent = "Launch";
       }
+    }
+
+    const vote = (lastSnap && lastSnap.vote) ? lastSnap.vote : { votes: 0, required: 1, triggered: false };
+    if (!running || !enabledList.includes("bad_release")) {
+      btnBadRelease.disabled = true;
+      tagBadRelease.textContent = lastSnap ? lastSnap.state.toUpperCase() : "WAIT";
+    } else if (vote.triggered) {
+      btnBadRelease.disabled = true;
+      tagBadRelease.textContent = "Shipped";
+    } else {
+      btnBadRelease.disabled = false;
+      tagBadRelease.textContent = vote.votes + "/" + vote.required + " votes";
     }
   }
 
@@ -179,6 +193,37 @@
   for (const item of attackButtons) {
     item.btn.addEventListener("click", () => launchAttack(item.kind));
   }
+
+  btnBadRelease.addEventListener("click", async () => {
+    if (!session || !session.token) return;
+    btnBadRelease.disabled = true;
+    try {
+      const res = await fetch("/api/vote", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + session.token },
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        saveSession(null);
+        showToast("Session expired. Please join again.", "err");
+        return;
+      }
+      if (!res.ok) {
+        showToast(data.error || "Vote rejected", "err");
+        updateAttackButtons();
+        return;
+      }
+      if (data.triggered) {
+        showToast("Class vote passed! Bad release shipped!", "ok");
+      } else {
+        showToast("Voted for Bad Release (" + data.votes + "/" + data.required + ")", "ok");
+      }
+      updateAttackButtons();
+    } catch {
+      showToast("Network error sending vote", "err");
+      updateAttackButtons();
+    }
+  });
 
   function connectWS() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";

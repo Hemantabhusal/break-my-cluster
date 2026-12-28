@@ -78,6 +78,7 @@ type Result struct {
 // Executor runs fixed attacks against one of the two portal targets.
 type Executor interface {
 	Execute(ctx context.Context, target Target, kind Kind) (Result, error)
+	RevertBadRelease(ctx context.Context, target Target) (Result, error)
 	StopAll(ctx context.Context) error
 	ReadyPods(ctx context.Context, target Target) (int, error)
 }

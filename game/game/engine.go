@@ -437,6 +437,36 @@ func (e *Engine) StopAll(ctx context.Context) error {
 	return nil
 }
 
+// RevertBadRelease reverts any faulty overlay commit for the requested (or active) target.
+func (e *Engine) RevertBadRelease(ctx context.Context, target attack.Target) (attack.Result, error) {
+	e.mu.Lock()
+	if target == "" {
+		target = e.target
+	}
+	e.mu.Unlock()
+	if !attack.ValidTarget(target) {
+		return attack.Result{}, ErrInvalidAction
+	}
+
+	res, err := e.executor.RevertBadRelease(ctx, target)
+	if err != nil {
+		return attack.Result{}, err
+	}
+
+	e.mu.Lock()
+	e.appendEventLocked(FeedEvent{
+		Type:     "host",
+		Message:  fmt.Sprintf("Host reverted bad release: %s", res.Summary),
+		Target:   string(target),
+		Accepted: true,
+	})
+	snap := e.snapshotLocked()
+	e.mu.Unlock()
+
+	e.broadcast(snap)
+	return res, nil
+}
+
 // AttackOutcome summarizes an accepted attack or a structured rejection with retry delay.
 type AttackOutcome struct {
 	Accepted      bool          `json:"accepted"`
@@ -820,7 +850,7 @@ func (e *Engine) snapshotLocked() Snapshot {
 		Vote:               e.voteStatusLocked(),
 		FakeMode:           e.cfg.FakeMode,
 		PublicJoinURL:      e.cfg.PublicJoinURL,
-		EnabledAttacks:     []attack.Kind{attack.KindKillPod, attack.KindTrafficRush, attack.KindSlowPod},
+		EnabledAttacks:     []attack.Kind{attack.KindKillPod, attack.KindTrafficRush, attack.KindSlowPod, attack.KindBadRelease},
 	}
 }
 

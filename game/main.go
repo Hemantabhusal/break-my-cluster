@@ -38,12 +38,23 @@ func main() {
 		if err != nil {
 			log.Fatalf("kubernetes client error: %v", err)
 		}
+		var gitDeployer *attack.GitHubDeployer
+		if cfg.GitToken != "" && cfg.FaultyImageTag != "" {
+			gitDeployer = attack.NewGitHubDeployer(attack.GitConfig{
+				Owner:          cfg.ConfigRepoOwner,
+				Repo:           cfg.ConfigRepoName,
+				Branch:         cfg.ConfigRepoBranch,
+				Token:          cfg.GitToken,
+				FaultyImageTag: cfg.FaultyImageTag,
+			})
+		}
 		executor = attack.NewKubeExecutor(client, attack.KubeConfig{
 			LoadgenNamespace:    "game",
 			FaultPort:           9000,
 			TrafficRushDuration: cfg.TrafficRushDuration,
 			SlowPodDelay:        cfg.SlowPodDelay,
 			SlowPodDuration:     cfg.SlowPodDuration,
+			GitDeployer:         gitDeployer,
 		})
 		log.Printf("game server starting in KUBERNETES mode (version=%s)", cfg.Version)
 	}

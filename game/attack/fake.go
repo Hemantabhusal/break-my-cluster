@@ -19,6 +19,10 @@ type FakeExecutor struct {
 	slowTarget       Target
 	slowStart        time.Time
 	slowUntil        time.Time
+	badTarget        Target
+	badStart         time.Time
+	badActive        bool
+	badSampleCounter int
 	onKill           func(target Target)
 }
 
@@ -76,12 +80,29 @@ func (f *FakeExecutor) Execute(ctx context.Context, target Target, kind Kind) (R
 		return Result{Summary: fmt.Sprintf("Injected simulated 3000ms delay into one %s pod for 30s", target)}, nil
 
 	case KindBadRelease:
+		f.badTarget = target
+		f.badStart = now
+		f.badActive = true
+		f.badSampleCounter = 0
 		f.mu.Unlock()
-		return Result{}, ErrNotImplemented
+		return Result{Summary: fmt.Sprintf("Simulated bad release committed to %s overlay", target)}, nil
 	default:
 		f.mu.Unlock()
 		return Result{}, fmt.Errorf("unknown attack %q", kind)
 	}
+}
+
+// RevertBadRelease clears any simulated bad release.
+func (f *FakeExecutor) RevertBadRelease(ctx context.Context, target Target) (Result, error) {
+	if _, err := NamespaceFor(target); err != nil {
+		return Result{}, err
+	}
+	f.mu.Lock()
+	if f.badTarget == target {
+		f.badActive = false
+	}
+	f.mu.Unlock()
+	return Result{Summary: fmt.Sprintf("Reverted simulated bad release on %s overlay", target)}, nil
 }
 
 // StopAll clears all simulated fault states.
@@ -91,6 +112,7 @@ func (f *FakeExecutor) StopAll(ctx context.Context) error {
 	f.resilientDropEnd = time.Time{}
 	f.rushUntil = time.Time{}
 	f.slowUntil = time.Time{}
+	f.badActive = false
 	f.mu.Unlock()
 	return nil
 }
@@ -145,7 +167,25 @@ func (f *FakeExecutor) SimulatedProbeStatus(target Target) (healthy bool, latenc
 		if f.rushTarget == TargetFragile && now.Before(f.rushUntil) {
 			return false, 1350 * time.Millisecond, "simulated fragile pod overload"
 		}
+		if f.badActive && f.badTarget == TargetFragile {
+			f.badSampleCounter++
+			if f.badSampleCounter%2 == 1 {
+				return false, 15 * time.Millisecond, "simulated faulty release HTTP 500"
+			}
+		}
 		return true, 12 * time.Millisecond, ""
+	}
+
+	// Resilient canary exposes ~20% of traffic (50% error -> ~10% total errors) for 15s, then rolls back.
+	if f.badActive && f.badTarget == TargetResilient {
+		if now.Sub(f.badStart) < 15*time.Second {
+			f.badSampleCounter++
+			if f.badSampleCounter%10 == 1 {
+				return false, 15 * time.Millisecond, "simulated canary HTTP 500"
+			}
+		} else {
+			f.badActive = false
+		}
 	}
 
 	// Resilient experiences a brief latency bump during rush until HPA scales out.

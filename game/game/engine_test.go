@@ -196,3 +196,44 @@ func TestTrafficRushAndSlowPodOneAtATimeLimits(t *testing.T) {
 		t.Fatalf("Alice traffic_rush after StopAll = (%+v, %v), want accepted", out, err)
 	}
 }
+
+func TestBadReleaseVoteMajorityTriggersOncePerRound(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)}
+	eng, _ := newTestEngine(clock)
+	ctx := context.Background()
+
+	p1, _ := eng.Join("P1")
+	p2, _ := eng.Join("P2")
+	p3, _ := eng.Join("P3")
+	if _, err := eng.RoundAction(ctx, "start", attack.TargetResilient); err != nil {
+		t.Fatalf("start resilient: %v", err)
+	}
+
+	// 3 players -> majority requires 2 votes.
+	vs, err := eng.VoteBadRelease(ctx, p1.Token)
+	if err != nil || vs.Votes != 1 || vs.Required != 2 || vs.Triggered {
+		t.Fatalf("after 1st vote = (%+v, %v), want 1/2 not triggered", vs, err)
+	}
+
+	// Duplicate vote by P1 does not trigger.
+	vs, err = eng.VoteBadRelease(ctx, p1.Token)
+	if err != nil || vs.Votes != 1 || vs.Triggered {
+		t.Fatalf("after duplicate vote = (%+v, %v), want 1/2 not triggered", vs, err)
+	}
+
+	// Second player reaches majority -> triggers bad release.
+	vs, err = eng.VoteBadRelease(ctx, p2.Token)
+	if err != nil || !vs.Triggered {
+		t.Fatalf("after 2nd vote = (%+v, %v), want triggered", vs, err)
+	}
+
+	// Third player cannot trigger a second bad release in the same round.
+	if _, err := eng.VoteBadRelease(ctx, p3.Token); !errors.Is(err, ErrVoteAlreadyUsed) {
+		t.Fatalf("3rd vote after trigger err = %v, want ErrVoteAlreadyUsed", err)
+	}
+
+	// Host revert succeeds.
+	if _, err := eng.RevertBadRelease(ctx, attack.TargetResilient); err != nil {
+		t.Fatalf("RevertBadRelease err = %v", err)
+	}
+}

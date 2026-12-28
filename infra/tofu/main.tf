@@ -1,6 +1,7 @@
 locals {
   namespaces = toset([
     "argocd",
+    "argo-rollouts",
     "portal-fragile",
     "portal-resilient",
     "game",
@@ -83,6 +84,37 @@ resource "helm_release" "argocd" {
   ]
 }
 
+resource "helm_release" "argo_rollouts" {
+  name       = "argo-rollouts"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-rollouts"
+  version    = "2.44.2"
+  namespace  = kubernetes_namespace_v1.project["argo-rollouts"].metadata[0].name
+  timeout    = 600
+
+  values = [
+    yamlencode({
+      installCRDs = true
+      controller = {
+        replicas = 1
+        resources = {
+          requests = {
+            cpu    = "25m"
+            memory = "64Mi"
+          }
+          limits = {
+            cpu    = "200m"
+            memory = "192Mi"
+          }
+        }
+      }
+      dashboard = {
+        enabled = false
+      }
+    })
+  ]
+}
+
 resource "helm_release" "argocd_apps" {
   count = var.install_root_app ? 1 : 0
 
@@ -91,7 +123,7 @@ resource "helm_release" "argocd_apps" {
   chart      = "argocd-apps"
   version    = "2.0.2"
   namespace  = kubernetes_namespace_v1.project["argocd"].metadata[0].name
-  depends_on = [helm_release.argocd]
+  depends_on = [helm_release.argocd, helm_release.argo_rollouts]
 
   values = [
     yamlencode({

@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/host/round", s.requireHost(s.handleHostRound))
 	mux.HandleFunc("POST /api/host/stop", s.requireHost(s.handleHostStop))
+	mux.HandleFunc("POST /api/host/revert", s.requireHost(s.handleHostRevert))
 	mux.HandleFunc("DELETE /api/host/players/{id}", s.requireHost(s.handleHostRemovePlayer))
 
 	return mux
@@ -191,6 +192,21 @@ func (s *Server) handleHostStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"stopped": true})
+}
+
+type hostRevertRequest struct {
+	Target string `json:"target"`
+}
+
+func (s *Server) handleHostRevert(w http.ResponseWriter, r *http.Request) {
+	var req hostRevertRequest
+	_ = readJSON(r, &req)
+	res, err := s.engine.RevertBadRelease(r.Context(), attack.Target(strings.TrimSpace(req.Target)))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reverted": true, "summary": res.Summary})
 }
 
 func (s *Server) handleHostRemovePlayer(w http.ResponseWriter, r *http.Request) {
