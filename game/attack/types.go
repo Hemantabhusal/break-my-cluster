@@ -42,6 +42,18 @@ func NamespaceFor(target Target) (string, error) {
 	}
 }
 
+// LoadgenDeploymentFor maps a target to its fixed k6 load generator Deployment name.
+func LoadgenDeploymentFor(target Target) (string, error) {
+	switch target {
+	case TargetFragile:
+		return "loadgen-fragile", nil
+	case TargetResilient:
+		return "loadgen-resilient", nil
+	default:
+		return "", fmt.Errorf("unknown target %q", target)
+	}
+}
+
 // ValidTarget reports whether target is one of the two allowed portal versions.
 func ValidTarget(target Target) bool {
 	_, err := NamespaceFor(target)

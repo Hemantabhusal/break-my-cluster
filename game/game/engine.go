@@ -161,6 +161,8 @@ type Engine struct {
 	readyPods       int
 	totalAttacks    int
 	lastKillAt      time.Time
+	rushActiveUntil time.Time
+	slowActiveUntil time.Time
 	badReleaseVoted map[string]bool
 	badReleaseUsed  bool
 
@@ -328,6 +330,8 @@ func (e *Engine) RoundAction(ctx context.Context, action string, target attack.T
 		e.lastTickAt = now
 		e.totalAttacks = 0
 		e.lastKillAt = time.Time{}
+		e.rushActiveUntil = time.Time{}
+		e.slowActiveUntil = time.Time{}
 		e.badReleaseVoted = make(map[string]bool)
 		e.badReleaseUsed = false
 		for _, p := range e.playersByID {
@@ -418,6 +422,8 @@ func (e *Engine) StopAll(ctx context.Context) error {
 		return err
 	}
 	e.mu.Lock()
+	e.rushActiveUntil = time.Time{}
+	e.slowActiveUntil = time.Time{}
 	e.appendEventLocked(FeedEvent{
 		Type:     "host",
 		Message:  "Host stopped all active attacks",
@@ -492,6 +498,26 @@ func (e *Engine) RequestAttack(ctx context.Context, token string, kind attack.Ki
 		}
 	}
 
+	if kind == attack.KindTrafficRush && now.Before(e.rushActiveUntil) {
+		wait := ceilSeconds(e.rushActiveUntil.Sub(now))
+		e.mu.Unlock()
+		e.metrics.attacksRejected.WithLabelValues("global_limit").Inc()
+		return AttackOutcome{
+			Error:         fmt.Sprintf("Result-Day Rush already running (%ds left)", wait),
+			RetryAfterSec: wait,
+		}, ErrGlobalLimit
+	}
+
+	if kind == attack.KindSlowPod && now.Before(e.slowActiveUntil) {
+		wait := ceilSeconds(e.slowActiveUntil.Sub(now))
+		e.mu.Unlock()
+		e.metrics.attacksRejected.WithLabelValues("global_limit").Inc()
+		return AttackOutcome{
+			Error:         fmt.Sprintf("A pod is already slowed (%ds left)", wait),
+			RetryAfterSec: wait,
+		}, ErrGlobalLimit
+	}
+
 	if kind == attack.KindBadRelease {
 		e.mu.Unlock()
 		e.metrics.attacksRejected.WithLabelValues("vote_required").Inc()
@@ -504,9 +530,16 @@ func (e *Engine) RequestAttack(ctx context.Context, token string, kind attack.Ki
 	// Reserve cooldowns before calling the executor so concurrent taps cannot race past the limit.
 	prevPlayerAttack := player.LastAttack
 	prevKillAt := e.lastKillAt
+	prevRushUntil := e.rushActiveUntil
+	prevSlowUntil := e.slowActiveUntil
 	player.LastAttack = now
-	if kind == attack.KindKillPod {
+	switch kind {
+	case attack.KindKillPod:
 		e.lastKillAt = now
+	case attack.KindTrafficRush:
+		e.rushActiveUntil = now.Add(e.cfg.TrafficRushDuration)
+	case attack.KindSlowPod:
+		e.slowActiveUntil = now.Add(e.cfg.SlowPodDuration)
 	}
 	e.mu.Unlock()
 
@@ -519,6 +552,12 @@ func (e *Engine) RequestAttack(ctx context.Context, token string, kind attack.Ki
 		}
 		if kind == attack.KindKillPod && e.lastKillAt.Equal(now) {
 			e.lastKillAt = prevKillAt
+		}
+		if kind == attack.KindTrafficRush && e.rushActiveUntil.Equal(now.Add(e.cfg.TrafficRushDuration)) {
+			e.rushActiveUntil = prevRushUntil
+		}
+		if kind == attack.KindSlowPod && e.slowActiveUntil.Equal(now.Add(e.cfg.SlowPodDuration)) {
+			e.slowActiveUntil = prevSlowUntil
 		}
 		e.mu.Unlock()
 		e.metrics.attacksRejected.WithLabelValues("executor_error").Inc()
@@ -781,7 +820,7 @@ func (e *Engine) snapshotLocked() Snapshot {
 		Vote:               e.voteStatusLocked(),
 		FakeMode:           e.cfg.FakeMode,
 		PublicJoinURL:      e.cfg.PublicJoinURL,
-		EnabledAttacks:     []attack.Kind{attack.KindKillPod},
+		EnabledAttacks:     []attack.Kind{attack.KindKillPod, attack.KindTrafficRush, attack.KindSlowPod},
 	}
 }
 

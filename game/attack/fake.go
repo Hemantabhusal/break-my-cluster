@@ -13,6 +13,12 @@ type FakeExecutor struct {
 	now              func() time.Time
 	fragileDownUntil time.Time
 	resilientDropEnd time.Time
+	rushTarget       Target
+	rushStart        time.Time
+	rushUntil        time.Time
+	slowTarget       Target
+	slowStart        time.Time
+	slowUntil        time.Time
 	onKill           func(target Target)
 }
 
@@ -27,7 +33,7 @@ func NewFakeExecutor(now func() time.Time, onKill func(target Target)) *FakeExec
 	}
 }
 
-// Execute simulates an attack and optionally notifies the fake prober hook.
+// Execute simulates kill_pod, traffic_rush and slow_pod attacks in memory.
 func (f *FakeExecutor) Execute(ctx context.Context, target Target, kind Kind) (Result, error) {
 	if _, err := NamespaceFor(target); err != nil {
 		return Result{}, err
@@ -54,7 +60,22 @@ func (f *FakeExecutor) Execute(ctx context.Context, target Target, kind Kind) (R
 			f.onKill(target)
 		}
 		return Result{Summary: fmt.Sprintf("Deleted simulated %s portal pod", target)}, nil
-	case KindTrafficRush, KindSlowPod, KindBadRelease:
+
+	case KindTrafficRush:
+		f.rushTarget = target
+		f.rushStart = now
+		f.rushUntil = now.Add(45 * time.Second)
+		f.mu.Unlock()
+		return Result{Summary: fmt.Sprintf("Started simulated 45s traffic rush on %s portal", target)}, nil
+
+	case KindSlowPod:
+		f.slowTarget = target
+		f.slowStart = now
+		f.slowUntil = now.Add(30 * time.Second)
+		f.mu.Unlock()
+		return Result{Summary: fmt.Sprintf("Injected simulated 3000ms delay into one %s pod for 30s", target)}, nil
+
+	case KindBadRelease:
 		f.mu.Unlock()
 		return Result{}, ErrNotImplemented
 	default:
@@ -68,6 +89,8 @@ func (f *FakeExecutor) StopAll(ctx context.Context) error {
 	f.mu.Lock()
 	f.fragileDownUntil = time.Time{}
 	f.resilientDropEnd = time.Time{}
+	f.rushUntil = time.Time{}
+	f.slowUntil = time.Time{}
 	f.mu.Unlock()
 	return nil
 }
@@ -87,10 +110,55 @@ func (f *FakeExecutor) ReadyPods(ctx context.Context, target Target) (int, error
 		}
 		return 1, nil
 	}
-	if now.Before(f.resilientDropEnd) {
-		return 4, nil
+
+	pods := 5
+	// Simulated HPA scales resilient up to 8 pods shortly after a traffic rush starts.
+	if f.rushTarget == TargetResilient && now.Before(f.rushUntil) && now.Sub(f.rushStart) >= 5*time.Second {
+		pods = 8
 	}
-	return 5, nil
+	if now.Before(f.resilientDropEnd) {
+		pods--
+	}
+	// Simulated readiness probe isolates a slow pod between t+3s and t+12s until restart completes.
+	if f.slowTarget == TargetResilient && now.Before(f.slowUntil) {
+		elapsed := now.Sub(f.slowStart)
+		if elapsed >= 3*time.Second && elapsed < 12*time.Second {
+			pods--
+		}
+	}
+	return pods, nil
+}
+
+// SimulatedProbeStatus returns synthetic latency and failure state for fake-mode probing.
+func (f *FakeExecutor) SimulatedProbeStatus(target Target) (healthy bool, latency time.Duration, reason string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.now()
+
+	if target == TargetFragile {
+		if now.Before(f.fragileDownUntil) {
+			return false, 18 * time.Millisecond, "simulated pod crash"
+		}
+		if f.slowTarget == TargetFragile && now.Before(f.slowUntil) {
+			return false, 3015 * time.Millisecond, "simulated 3s slow pod delay"
+		}
+		if f.rushTarget == TargetFragile && now.Before(f.rushUntil) {
+			return false, 1350 * time.Millisecond, "simulated fragile pod overload"
+		}
+		return true, 12 * time.Millisecond, ""
+	}
+
+	// Resilient experiences a brief latency bump during rush until HPA scales out.
+	if f.rushTarget == TargetResilient && now.Before(f.rushUntil) {
+		if now.Sub(f.rushStart) < 5*time.Second {
+			return true, 420 * time.Millisecond, ""
+		}
+		return true, 45 * time.Millisecond, ""
+	}
+	if f.slowTarget == TargetResilient && now.Before(f.slowUntil) && now.Sub(f.slowStart) < 4*time.Second {
+		return true, 180 * time.Millisecond, ""
+	}
+	return true, 12 * time.Millisecond, ""
 }
 
 // IsFragileDown reports whether the simulated fragile pod is currently restarting.

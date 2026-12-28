@@ -161,6 +161,16 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-color: #f87171;
 }
 
+.attack-btn.rush-attack {
+  background: linear-gradient(135deg, #9a3412, #ea580c);
+  border-color: #fb923c;
+}
+
+.attack-btn.slow-attack {
+  background: linear-gradient(135deg, #5b21b6, #7c3aed);
+  border-color: #c084fc;
+}
+
 .attack-btn .title {
   display: block;
   font-size: 1.08rem;

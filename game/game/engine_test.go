@@ -155,3 +155,44 @@ func TestNicknameValidationAndUnknownAttackRejected(t *testing.T) {
 		t.Fatalf("unknown attack err = %v, want ErrInvalidAttack", err)
 	}
 }
+
+func TestTrafficRushAndSlowPodOneAtATimeLimits(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)}
+	eng, _ := newTestEngine(clock)
+	ctx := context.Background()
+
+	alice, _ := eng.Join("Alice")
+	bob, _ := eng.Join("Bob")
+	if _, err := eng.RoundAction(ctx, "start", attack.TargetResilient); err != nil {
+		t.Fatalf("start resilient: %v", err)
+	}
+
+	// Alice starts a 45s traffic rush.
+	if out, err := eng.RequestAttack(ctx, alice.Token, attack.KindTrafficRush); err != nil || !out.Accepted {
+		t.Fatalf("Alice traffic_rush = (%+v, %v), want accepted", out, err)
+	}
+	// Bob cannot launch a second overlapping traffic rush at +10s.
+	clock.Advance(10 * time.Second)
+	if _, err := eng.RequestAttack(ctx, bob.Token, attack.KindTrafficRush); !errors.Is(err, ErrGlobalLimit) {
+		t.Fatalf("Bob overlapping traffic_rush err = %v, want ErrGlobalLimit", err)
+	}
+
+	// Bob CAN launch a 30s slow_pod while rush is running.
+	if out, err := eng.RequestAttack(ctx, bob.Token, attack.KindSlowPod); err != nil || !out.Accepted {
+		t.Fatalf("Bob slow_pod = (%+v, %v), want accepted", out, err)
+	}
+	// Alice cannot launch a second overlapping slow_pod at +15s.
+	clock.Advance(5 * time.Second)
+	if _, err := eng.RequestAttack(ctx, alice.Token, attack.KindSlowPod); !errors.Is(err, ErrGlobalLimit) {
+		t.Fatalf("Alice overlapping slow_pod err = %v, want ErrGlobalLimit", err)
+	}
+
+	// Host StopAll clears active rush and slow_pod locks immediately.
+	if err := eng.StopAll(ctx); err != nil {
+		t.Fatalf("StopAll: %v", err)
+	}
+	clock.Advance(6 * time.Second)
+	if out, err := eng.RequestAttack(ctx, alice.Token, attack.KindTrafficRush); err != nil || !out.Accepted {
+		t.Fatalf("Alice traffic_rush after StopAll = (%+v, %v), want accepted", out, err)
+	}
+}

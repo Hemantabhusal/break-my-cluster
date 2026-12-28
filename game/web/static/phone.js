@@ -13,9 +13,13 @@
   const nicknameInput = document.getElementById("nickname-input");
   const playerName = document.getElementById("player-name");
   const playerScore = document.getElementById("player-score");
-  const btnKillPod = document.getElementById("btn-kill-pod");
-  const tagKillPod = document.getElementById("tag-kill-pod");
   const toastEl = document.getElementById("toast");
+
+  const attackButtons = [
+    { kind: "kill_pod", btn: document.getElementById("btn-kill-pod"), tag: document.getElementById("tag-kill-pod") },
+    { kind: "traffic_rush", btn: document.getElementById("btn-traffic-rush"), tag: document.getElementById("tag-traffic-rush") },
+    { kind: "slow_pod", btn: document.getElementById("btn-slow-pod"), tag: document.getElementById("tag-slow-pod") },
+  ];
 
   let session = loadSession();
   let lastSnap = null;
@@ -66,26 +70,27 @@
 
   function updateAttackButtons() {
     const running = lastSnap && lastSnap.state === "running";
-    const enabled = lastSnap && Array.isArray(lastSnap.enabled_attacks) && lastSnap.enabled_attacks.includes("kill_pod");
-    const now = Date.now();
-    const waitSec = Math.ceil((localCooldownUntil - now) / 1000);
+    const enabledList = (lastSnap && Array.isArray(lastSnap.enabled_attacks)) ? lastSnap.enabled_attacks : [];
+    const waitSec = Math.ceil((localCooldownUntil - Date.now()) / 1000);
 
-    if (!running) {
-      btnKillPod.disabled = true;
-      tagKillPod.textContent = lastSnap ? lastSnap.state.toUpperCase() : "WAIT";
-      return;
-    }
-    if (!enabled) {
-      btnKillPod.disabled = true;
-      tagKillPod.textContent = "Disabled";
-      return;
-    }
-    if (waitSec > 0) {
-      btnKillPod.disabled = true;
-      tagKillPod.textContent = waitSec + "s";
-    } else {
-      btnKillPod.disabled = false;
-      tagKillPod.textContent = "Launch";
+    for (const item of attackButtons) {
+      if (!running) {
+        item.btn.disabled = true;
+        item.tag.textContent = lastSnap ? lastSnap.state.toUpperCase() : "WAIT";
+        continue;
+      }
+      if (!enabledList.includes(item.kind)) {
+        item.btn.disabled = true;
+        item.tag.textContent = "Disabled";
+        continue;
+      }
+      if (waitSec > 0) {
+        item.btn.disabled = true;
+        item.tag.textContent = waitSec + "s";
+      } else {
+        item.btn.disabled = false;
+        item.tag.textContent = "Launch";
+      }
     }
   }
 
@@ -135,9 +140,10 @@
     }
   });
 
-  btnKillPod.addEventListener("click", async () => {
+  async function launchAttack(kind) {
     if (!session || !session.token) return;
-    btnKillPod.disabled = true;
+    for (const item of attackButtons) item.btn.disabled = true;
+
     try {
       const res = await fetch("/api/attacks", {
         method: "POST",
@@ -145,7 +151,7 @@
           "Content-Type": "application/json",
           Authorization: "Bearer " + session.token,
         },
-        body: JSON.stringify({ attack: "kill_pod" }),
+        body: JSON.stringify({ attack: kind }),
       });
       const data = await res.json();
       if (res.status === 401) {
@@ -154,7 +160,7 @@
         return;
       }
       if (!res.ok) {
-        if (data.retry_after_sec) {
+        if (data.retry_after_sec && res.status === 429 && data.error && data.error.startsWith("Wait ")) {
           localCooldownUntil = Date.now() + data.retry_after_sec * 1000;
         }
         showToast(data.error || "Attack rejected", "err");
@@ -162,13 +168,17 @@
         return;
       }
       localCooldownUntil = Date.now() + 5000;
-      showToast("Hit! " + (data.summary || "Pod killed") + " (+10 pts)", "ok");
+      showToast("Hit! " + (data.summary || "Attack launched") + " (+10 pts)", "ok");
       updateAttackButtons();
     } catch {
       showToast("Network error sending attack", "err");
       updateAttackButtons();
     }
-  });
+  }
+
+  for (const item of attackButtons) {
+    item.btn.addEventListener("click", () => launchAttack(item.kind));
+  }
 
   function connectWS() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";

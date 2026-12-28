@@ -38,7 +38,13 @@ func main() {
 		if err != nil {
 			log.Fatalf("kubernetes client error: %v", err)
 		}
-		executor = attack.NewKubeExecutor(client)
+		executor = attack.NewKubeExecutor(client, attack.KubeConfig{
+			LoadgenNamespace:    "game",
+			FaultPort:           9000,
+			TrafficRushDuration: cfg.TrafficRushDuration,
+			SlowPodDelay:        cfg.SlowPodDelay,
+			SlowPodDuration:     cfg.SlowPodDuration,
+		})
 		log.Printf("game server starting in KUBERNETES mode (version=%s)", cfg.Version)
 	}
 
@@ -146,20 +152,17 @@ func main() {
 
 func fakeProbe(exec *attack.FakeExecutor, target attack.Target) probe.Sample {
 	now := time.Now()
-	if target == attack.TargetFragile && exec.IsFragileDown() {
-		return probe.Sample{
-			At:       now,
-			Success:  false,
-			Status:   http.StatusServiceUnavailable,
-			Duration: 18 * time.Millisecond,
-			Err:      "simulated pod crash",
-		}
+	healthy, latency, reason := exec.SimulatedProbeStatus(target)
+	status := http.StatusOK
+	if !healthy {
+		status = http.StatusServiceUnavailable
 	}
 	return probe.Sample{
 		At:       now,
-		Success:  true,
-		Status:   http.StatusOK,
-		Duration: 12 * time.Millisecond,
+		Success:  healthy,
+		Status:   status,
+		Duration: latency,
+		Err:      reason,
 	}
 }
 
