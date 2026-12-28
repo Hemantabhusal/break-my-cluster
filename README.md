@@ -6,7 +6,7 @@ Players join from their phones and attack a website running in a Kubernetes clus
 
 The same application is deployed twice: once with no protection, and once with autoscaling, health probes and canary releases. Playing against both shows what those practices really change.
 
-> **Status:** in active development. Milestone 1 (result portal, CI pipeline, k3d/OpenTofu setup and GitOps delivery) is working; monitoring and the game server are next.
+> **Status:** core system complete and benchmarked on local `k3d`. See [docs/RESULTS.md](docs/RESULTS.md) for measured fragile vs. resilient results and [docs/DEMO.md](docs/DEMO.md) to run a live session.
 
 ## How it works
 
@@ -38,7 +38,7 @@ The same application is deployed twice: once with no protection, and once with a
 | Load testing | k6 |
 | Security | Trivy, Gitleaks, Sealed Secrets |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the components, APIs and design decisions.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the components, APIs and design decisions, [docs/DEMO.md](docs/DEMO.md) for setup and classroom demo instructions, and [docs/RESULTS.md](docs/RESULTS.md) for benchmark results.
 
 ## Planned project structure
 
