@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Break My Cluster — Live Scoreboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="board-shell">
+    <header class="board-top">
+      <div class="board-title">
+        <h1>BREAK MY CLUSTER</h1>
+        <span id="board-target" class="pill fragile">FRAGILE</span>
+        <span id="board-state" class="pill">LOBBY</span>
+        <span id="board-mode" class="pill hidden">FAKE MODE</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.75rem;">
+        <span id="board-conn" class="pill offline">Connecting</span>
+        <div id="board-clock" class="board-clock">05:00</div>
+        <button id="toggle-host" class="btn-host">Host Controls</button>
+      </div>
+    </header>
+
+    <section id="host-panel" class="card hidden">
+      <div class="host-bar">
+        <input id="host-token-input" type="password" placeholder="Host token" autocomplete="off">
+        <button class="btn-host start-fragile" data-action="start" data-target="fragile">Start Fragile</button>
+        <button class="btn-host start-resilient" data-action="start" data-target="resilient">Start Resilient</button>
+        <button class="btn-host" data-action="pause">Pause</button>
+        <button class="btn-host" data-action="resume">Resume</button>
+        <button class="btn-host" data-action="end">End Round</button>
+        <button class="btn-host" data-action="reset">Reset Lobby</button>
+        <button class="btn-host danger" id="host-stop-all">Stop All Attacks</button>
+        <span id="host-msg" style="font-size:0.85rem;color:var(--muted);"></span>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="label">Portal Health</div>
+        <div id="kpi-health" class="value status-online">ONLINE</div>
+        <div id="kpi-probes" class="sub">0 probes</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Availability</div>
+        <div id="kpi-avail" class="value avail-good">100.0%</div>
+        <div class="sub">Target: &ge; 95.0%</div>
+      </div>
+      <div class="kpi">
+        <div class="label">MTTR</div>
+        <div id="kpi-mttr" class="value">0.0s</div>
+        <div id="kpi-recoveries" class="sub">0 recoveries</div>
+      </div>
+      <div class="kpi">
+        <div class="label">p95 Latency</div>
+        <div id="kpi-p95" class="value">0 ms</div>
+        <div class="sub">Failure limit: 1000 ms</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Ready Pods</div>
+        <div id="kpi-pods" class="value">1</div>
+        <div id="pod-blocks" class="pod-blocks"></div>
+      </div>
+    </section>
+
+    <section class="board-main">
+      <div class="card">
+        <h2>Scan to Attack</h2>
+        <div class="qr-wrap">
+          <div id="qr-box" class="qr-box" aria-label="QR code to join game"></div>
+          <div id="join-url" class="join-url"></div>
+          <div style="font-size:0.9rem;color:var(--muted);">
+            <strong id="player-count" style="color:var(--text);">0</strong> players connected &middot;
+            <strong id="attack-count" style="color:var(--text);">0</strong> attacks
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live Attack Feed</h2>
+        <ul id="feed-list" class="feed-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Top Attackers</h2>
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Player</th>
+              <th class="num">Attacks</th>
+              <th class="num">Outages</th>
+              <th class="num">Points</th>
+              <th id="kick-col" class="num hidden"></th>
+            </tr>
+          </thead>
+          <tbody id="lb-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="compare-section" class="card hidden">
+      <h2>Round Comparison: Fragile vs Resilient</h2>
+      <div class="compare-grid" id="compare-grid"></div>
+    </section>
+  </main>
+
+  <script src="/static/qr.js"></script>
+  <script src="/static/board.js"></script>
+</body>
+</html>

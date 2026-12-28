@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Break My Cluster — Attack Console</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="phone-shell">
+    <header class="phone-header">
+      <h1>Break My Cluster</h1>
+      <span id="conn-pill" class="pill offline">Connecting</span>
+    </header>
+
+    <section class="card" id="round-banner">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
+        <span id="target-pill" class="pill fragile">FRAGILE</span>
+        <span id="state-pill" class="pill">LOBBY</span>
+        <span id="timer-text" style="font-weight:800;font-variant-numeric:tabular-nums;">05:00</span>
+      </div>
+      <div class="mini-stats">
+        <div class="mini-stat">
+          <div class="label">Availability</div>
+          <div id="stat-avail" class="value avail-good">100.0%</div>
+        </div>
+        <div class="mini-stat">
+          <div class="label">Ready Pods</div>
+          <div id="stat-pods" class="value">1</div>
+        </div>
+        <div class="mini-stat">
+          <div class="label">Players</div>
+          <div id="stat-players" class="value">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="join-section">
+      <h2 style="margin:0 0 0.5rem;font-size:1rem;">Join the Attack</h2>
+      <p style="margin:0 0 0.85rem;color:var(--muted);font-size:0.9rem;">
+        Pick a nickname (1–20 characters). No account needed.
+      </p>
+      <form id="join-form" class="join-form">
+        <input id="nickname-input" type="text" maxlength="20" placeholder="Your nickname" required autocomplete="off">
+        <button type="submit" class="btn-primary">Join Game</button>
+      </form>
+    </section>
+
+    <section class="card hidden" id="attack-section">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem;">
+        <div>
+          <span style="color:var(--muted);font-size:0.82rem;">Playing as</span>
+          <strong id="player-name" style="margin-left:0.3rem;"></strong>
+        </div>
+        <span id="player-score" class="pill">0 pts</span>
+      </div>
+
+      <div class="attack-grid">
+        <button class="attack-btn primary-attack" data-attack="kill_pod" id="btn-kill-pod">
+          <span>
+            <span class="title">Kill a Pod</span>
+            <span class="desc">Crash one live portal pod immediately</span>
+          </span>
+          <span class="tag" id="tag-kill-pod">Ready</span>
+        </button>
+
+        <button class="attack-btn" data-attack="traffic_rush" id="btn-traffic-rush" disabled>
+          <span>
+            <span class="title">Result-Day Rush</span>
+            <span class="desc">Flood the portal with k6 traffic</span>
+          </span>
+          <span class="tag">Milestone 4</span>
+        </button>
+
+        <button class="attack-btn" data-attack="slow_pod" id="btn-slow-pod" disabled>
+          <span>
+            <span class="title">Slow Pod</span>
+            <span class="desc">Inject a 3-second delay into one pod</span>
+          </span>
+          <span class="tag">Milestone 4</span>
+        </button>
+
+        <button class="attack-btn" id="btn-bad-release" disabled>
+          <span>
+            <span class="title">Vote: Bad Release</span>
+            <span class="desc">Ship a 50% error release by class vote</span>
+          </span>
+          <span class="tag">Milestone 5</span>
+        </button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </main>
+
+  <script src="/static/phone.js"></script>
+</body>
+</html>

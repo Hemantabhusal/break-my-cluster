@@ -54,7 +54,7 @@ jobs:
           gitleaks git --verbose --redact .
 
   build-and-deliver:
-    name: Build, scan and publish portal image
+    name: Build, scan and publish images
     runs-on: ubuntu-latest
     needs: test
     steps:
@@ -68,14 +68,16 @@ jobs:
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
           IS_FAULTY="${{ inputs.faulty_release == true }}"
           if [ "$IS_FAULTY" = "true" ]; then
-            TAG="${SHORT_SHA}-faulty"
+            PORTAL_TAG="${SHORT_SHA}-faulty"
             ERROR_RATE="0.5"
           else
-            TAG="${SHORT_SHA}"
+            PORTAL_TAG="${SHORT_SHA}"
             ERROR_RATE="0"
           fi
-          echo "image=ghcr.io/${OWNER_LOWER}/break-my-cluster/portal" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "portal_image=ghcr.io/${OWNER_LOWER}/break-my-cluster/portal" >> "$GITHUB_OUTPUT"
+          echo "game_image=ghcr.io/${OWNER_LOWER}/break-my-cluster/game" >> "$GITHUB_OUTPUT"
+          echo "portal_tag=${PORTAL_TAG}" >> "$GITHUB_OUTPUT"
+          echo "game_tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "error_rate=${ERROR_RATE}" >> "$GITHUB_OUTPUT"
           echo "is_faulty=${IS_FAULTY}" >> "$GITHUB_OUTPUT"
 
@@ -88,15 +90,35 @@ jobs:
           context: .
           file: portal/Dockerfile
           load: true
-          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          tags: ${{ steps.meta.outputs.portal_image }}:${{ steps.meta.outputs.portal_tag }}
           build-args: |
-            APP_VERSION=${{ steps.meta.outputs.tag }}
+            APP_VERSION=${{ steps.meta.outputs.portal_tag }}
             FAULTY_ERROR_RATE=${{ steps.meta.outputs.error_rate }}
 
-      - name: Scan image with Trivy
+      - name: Scan portal image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          image-ref: ${{ steps.meta.outputs.portal_image }}:${{ steps.meta.outputs.portal_tag }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Build game server image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: game/Dockerfile
+          load: true
+          tags: ${{ steps.meta.outputs.game_image }}:${{ steps.meta.outputs.game_tag }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.game_tag }}
+
+      - name: Scan game server image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.game_image }}:${{ steps.meta.outputs.game_tag }}
           format: table
           exit-code: "1"
           ignore-unfixed: true
@@ -111,15 +133,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push portal image
+      - name: Push images
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        run: docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+        run: |
+          docker push "${{ steps.meta.outputs.portal_image }}:${{ steps.meta.outputs.portal_tag }}"
+          if [ "${{ steps.meta.outputs.is_faulty }}" = "false" ]; then
+            docker push "${{ steps.meta.outputs.game_image }}:${{ steps.meta.outputs.game_tag }}"
+          fi
 
-      - name: Update config repository tag
+      - name: Update config repository tags
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.meta.outputs.is_faulty == 'false'
         env:
           CONFIG_REPO_TOKEN: ${{ secrets.CONFIG_REPO_TOKEN }}
-          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
+          IMAGE_TAG: ${{ steps.meta.outputs.game_tag }}
           CONFIG_REPO: ${{ github.repository_owner }}/break-my-cluster-deploy
         run: |
           if [ -z "$CONFIG_REPO_TOKEN" ]; then
@@ -129,12 +155,15 @@ jobs:
           git clone "https://x-access-token:${CONFIG_REPO_TOKEN}@github.com/${CONFIG_REPO}.git" deploy-repo
           cd deploy-repo
           sed -i "s|newTag: .*|newTag: \"${IMAGE_TAG}\"|" portal/base/kustomization.yaml
+          if [ -f game/kustomization.yaml ]; then
+            sed -i "s|newTag: .*|newTag: \"${IMAGE_TAG}\"|" game/kustomization.yaml
+          fi
           if git diff --quiet; then
-            echo "Image tag already up to date."
+            echo "Image tags already up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add portal/base/kustomization.yaml
-          git commit -m "Update portal image tag to ${IMAGE_TAG}"
+          git add portal/base/kustomization.yaml game/kustomization.yaml
+          git commit -m "Update portal and game image tags to ${IMAGE_TAG}"
           git push origin main
